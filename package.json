@@ -1,0 +1,21 @@
+{
+  "name": "my-laptop-agent",
+  "version": "1.0.0",
+  "description": "An AI agent that works on a Windows laptop: files, documents, videos, pictures, programs and commands, using the Gemini API",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon --watch server.js --watch tools.js --watch media.js --watch laptop.js --watch system-prompt.md --watch public -e js,md,html server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jszip": "^3.10.2",
+    "mupdf": "^1.28.6",
+    "unpdf": "^3.1.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

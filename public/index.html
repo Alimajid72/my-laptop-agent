@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Laptop Agent</title>
+  <script>
+    // Set light or dark before the page is drawn, so it doesn't flash
+    document.documentElement.dataset.theme = localStorage.getItem("theme")
+      || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  </script>
+  <style>
+    :root {
+      --bg: #f1f5f3;
+      --glow: #d5ebe3;
+      --panel: #ffffff;
+      --text: #11211d;
+      --muted: #566963;
+      --line: #d9e3df;
+      --accent: #0a6b58;
+      --accent-strong: #075445;
+      --on-accent: #ffffff;
+      --soft: #e3f0ec;
+      --ok: #0a6b58;
+      --bad: #b3261e;
+      --bad-soft: #fce9e7;
+      --ask-line: #d9982b;
+      --ask-soft: #fdf5e4;
+      --shadow: 0 1px 2px rgba(17, 33, 29, 0.05), 0 12px 32px -12px rgba(17, 33, 29, 0.18);
+      --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Naskh Arabic", sans-serif;
+      --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+      color-scheme: light;
+    }
+    [data-theme="dark"] {
+      --bg: #0d1412;
+      --glow: #15302a;
+      --panel: #16201d;
+      --text: #e7f0ed;
+      --muted: #9bb0a9;
+      --line: #293833;
+      --accent: #67d6b8;
+      --accent-strong: #8ce5cc;
+      --on-accent: #06251e;
+      --soft: #1d302b;
+      --ok: #67d6b8;
+      --bad: #ff9a90;
+      --bad-soft: #3a1d1b;
+      --ask-line: #b98631;
+      --ask-soft: #2b2415;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 14px 36px -12px rgba(0, 0, 0, 0.6);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      height: 100vh; height: 100dvh;
+      background: radial-gradient(900px 420px at 50% -120px, var(--glow), transparent) var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 15.5px;
+    }
+    button, select, textarea { font: inherit; color: inherit; }
+    button, select { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    svg.icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .app { height: 100%; display: flex; flex-direction: column; }
+
+    /* The orb: the agent's face. It breathes, listens to your voice and turns while it works. */
+    .orb {
+      --size: 36px;
+      position: relative; flex: none;
+      width: var(--size); height: var(--size);
+      border-radius: 50%; overflow: hidden;
+      background: #2fb596;
+      transition: transform 0.12s linear;
+    }
+    .orb::before {
+      content: ""; position: absolute; inset: -12%;
+      background: conic-gradient(from 210deg, #0a6b58, #2fb596, #bdf0dc, #f4b860, #2fb596, #0a6b58);
+      filter: blur(calc(var(--size) * 0.09));
+    }
+    .orb::after {
+      content: ""; position: absolute; inset: 0; border-radius: 50%;
+      background: radial-gradient(circle at 34% 28%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 42%), radial-gradient(circle at 62% 72%, rgba(4, 48, 39, 0.5), rgba(4, 48, 39, 0) 62%);
+    }
+    [data-state="idle"] .orb.live { animation: breathe 5s ease-in-out infinite; }
+    [data-state="working"] .orb.live, [data-state="understanding"] .orb.live { animation: turn 1.6s linear infinite; }
+    [data-state="listening"] .orb.live { transform: scale(calc(1 + var(--level, 0) * 0.25)); }
+    @keyframes breathe { 50% { transform: scale(1.04); } }
+    @keyframes turn { to { transform: rotate(360deg); } }
+
+    /* Header */
+    header { display: flex; align-items: center; gap: 12px; padding: 14px 22px; }
+    .header-text { flex: 1; min-width: 0; }
+    header h1 { margin: 0; font: 600 16.5px/1.25 var(--display); }
+    header p { margin: 1px 0 0; font-size: 13px; color: var(--muted); }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    .control {
+      height: 38px; min-width: 38px; padding: 0 10px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      border: 1px solid var(--line); border-radius: 11px;
+      background: var(--panel); color: var(--text);
+      font-size: 13.5px; cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .control:hover { background: var(--soft); border-color: var(--accent); }
+    .control option { background: var(--panel); color: var(--text); }
+    .toggle { position: relative; }
+    .toggle input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    .toggle:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .toggle .on, .toggle:has(input:checked) .off { display: none; }
+    .toggle:has(input:checked) .on { display: block; }
+    [data-theme="dark"] .moon, [data-theme="light"] .sun { display: none; }
+
+    /* Messages */
+    #messages { flex: 1; overflow-y: auto; padding: 12px 22px 24px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+    #messages > * { max-width: 780px; margin-inline: auto; }
+    .msg { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; animation: arrive 0.28s ease-out; }
+    @keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+    .msg.user { align-items: flex-end; }
+    .msg.agent { position: relative; padding-left: 44px; align-items: flex-start; }
+    .msg.agent > .orb { --size: 28px; position: absolute; left: 0; top: 0; }
+    .bubble { max-width: 100%; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .user .bubble { max-width: 82%; padding: 10px 16px; border-radius: 18px 18px 5px 18px; background: var(--accent); color: var(--on-accent); }
+    .agent .bubble { padding-top: 2px; }
+    .bubble code { padding: 1px 6px; border-radius: 6px; background: var(--soft); font: 0.9em Consolas, monospace; }
+    .error .bubble { padding: 10px 14px; border-radius: 12px; background: var(--bad-soft); color: var(--bad); }
+    .thinking .bubble { color: var(--muted); }
+
+    .steps { list-style: none; margin: 0; padding: 10px 14px; max-width: 100%; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 13.5px; color: var(--muted); }
+    .steps li { position: relative; padding: 4px 0 4px 26px; overflow-wrap: anywhere; }
+    .steps li::before {
+      content: "✓"; position: absolute; left: 0; top: 5px;
+      width: 17px; height: 17px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: var(--soft); color: var(--ok); font-size: 11px; font-weight: 700;
+    }
+    .steps li.waiting::before { content: "?"; background: var(--ask-soft); color: var(--text); box-shadow: inset 0 0 0 1px var(--ask-line); }
+    .steps li.failed { color: var(--bad); }
+    .steps li.failed::before { content: "✕"; background: var(--bad-soft); color: var(--bad); }
+
+    /* What will happen after Yes */
+    .actions { list-style: none; margin: 0; padding: 12px 16px; width: 100%; border: 1px solid var(--ask-line); border-radius: 14px; background: var(--ask-soft); line-height: 1.5; overflow-wrap: anywhere; }
+    .actions li + li { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+    .actions pre { margin: 8px 0 2px; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; border-radius: 10px; background: #0f1b18; color: #e7f0ed; font: 13px/1.5 Consolas, monospace; }
+    .confirm { display: flex; gap: 10px; }
+    .confirm button { min-height: 42px; padding: 0 22px; border-radius: 12px; border: 1px solid transparent; font-weight: 600; }
+    .confirm .yes { background: var(--accent); color: var(--on-accent); }
+    .confirm .yes:hover { background: var(--accent-strong); }
+    .confirm .yes.danger { background: #b3261e; color: #fff; }
+    .confirm .yes.danger:hover { background: #8f1d17; }
+    .confirm .no { background: var(--panel); border-color: var(--line); }
+    .confirm .no:hover { background: var(--soft); }
+
+    /* Start screen */
+    .welcome { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px 0; text-align: center; }
+    .welcome .orb { --size: 104px; box-shadow: 0 18px 50px -14px rgba(10, 107, 88, 0.6); }
+    .welcome h2 { margin: 26px 0 6px; font: 600 clamp(25px, 4.2vw, 35px)/1.2 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+    .welcome p { margin: 0; color: var(--muted); }
+    .examples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; margin-top: 30px; }
+    .examples button {
+      display: flex; align-items: center; gap: 12px; padding: 13px 14px; text-align: left; line-height: 1.35; font-size: 14.5px;
+      border: 1px solid var(--line); border-radius: 15px; background: var(--panel);
+      transition: border-color 0.15s, transform 0.15s, box-shadow 0.15s;
+    }
+    .examples button:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--shadow); }
+    .examples svg { color: var(--accent); }
+
+    /* Pictures */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; width: 100%; }
+    .gallery figure { margin: 0; cursor: zoom-in; min-width: 0; }
+    .gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 13px; background: var(--soft); display: block; }
+    .gallery figcaption { margin-top: 5px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .viewer { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(6, 12, 10, 0.93); }
+    .viewer.open { display: flex; }
+    .viewer img { max-width: 92vw; max-height: 82vh; border-radius: 10px; }
+    .viewer .caption { color: #e7f0ed; font-size: 14px; }
+    .viewer button { position: absolute; width: 46px; height: 46px; border: none; border-radius: 50%; background: rgba(255, 255, 255, 0.16); color: #fff; font-size: 22px; }
+    .viewer button:hover { background: rgba(255, 255, 255, 0.3); }
+    .viewer .close { top: 16px; right: 16px; }
+    .viewer .prev { left: 16px; top: 50%; }
+    .viewer .next { right: 16px; top: 50%; }
+
+    /* Message box */
+    .dock { padding: 0 22px 10px; }
+    form { max-width: 780px; margin: 0 auto; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); box-shadow: var(--shadow); transition: border-color 0.15s; }
+    form:focus-within, [data-state="listening"] form { border-color: var(--accent); }
+    .row { display: flex; align-items: flex-end; gap: 8px; padding: 8px; }
+    #input { flex: 1; min-width: 0; height: 44px; max-height: 168px; padding: 10px 6px; border: 0; outline: 0; resize: none; background: transparent; line-height: 24px; }
+    #input::placeholder { color: var(--muted); opacity: 1; }
+    .round { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 15px; transition: background 0.15s; }
+    #mic { background: var(--soft); color: var(--accent); }
+    #mic.listening { background: #b3261e; color: #fff; }
+    #mic.understanding { background: var(--ask-line); color: #1d1503; }
+    #send { background: var(--accent); color: var(--on-accent); }
+    #send:hover { background: var(--accent-strong); }
+    .round:disabled { opacity: 0.45; cursor: not-allowed; }
+    #wave { display: none; align-items: center; gap: 3px; height: 40px; padding: 10px 18px 0; }
+    [data-state="listening"] #wave { display: flex; }
+    #wave i { flex: 1; height: 100%; border-radius: 3px; background: var(--accent); transform: scaleY(0.08); transition: transform 0.18s linear; }
+    .status { max-width: 780px; margin: 8px auto 0; min-height: 20px; font-size: 13px; color: var(--muted); text-align: center; }
+    .status:empty::before { content: "I ask you before I delete, replace or run commands."; }
+
+    @media (max-width: 720px) {
+      header { padding: 12px 14px; gap: 9px; }
+      header p, #new-chat span { display: none; }
+      header h1 { font-size: 15px; }
+      .controls { gap: 6px; }
+      #voice-lang { width: 87px; }
+      #messages { padding-inline: 14px; }
+      .dock { padding-inline: 10px; }
+      .examples { grid-template-columns: 1fr 1fr; }
+      .examples button { flex-direction: column; align-items: flex-start; gap: 8px; }
+      .welcome .orb { --size: 80px; }
+      .msg.agent { padding-left: 38px; }
+    }
+    @media (max-width: 480px) { .header-text { visibility: hidden; } }
+    .switching, .switching * { transition: none !important; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body data-state="idle">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4zM16 10l5 5M21 10l-5 5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-picture" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></symbol>
+    <symbol id="i-battery" viewBox="0 0 24 24"><rect x="2.5" y="7.5" width="16" height="9" rx="2.5"/><path d="M21.5 11v2M6 10.5v3M9.5 10.5v3"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="6.5" rx="2"/><path d="M4 13l2.5-7.5h11L20 13M16.5 16.3h.5"/></symbol>
+  </svg>
+  <div class="app">
+    <header>
+      <div class="orb live" aria-hidden="true"></div>
+      <div class="header-text">
+        <h1>My Laptop Agent</h1>
+        <p id="state-text">Ready</p>
+      </div>
+      <div class="controls">
+        <select class="control" id="voice-lang" title="Language you speak in" aria-label="Language you speak in">
+          <option value="en-IN">English / Roman Urdu</option>
+          <option value="ur-PK">اردو Urdu</option>
+        </select>
+        <label class="control toggle" title="Read answers out loud">
+          <input type="checkbox" id="speak-toggle" aria-label="Read answers out loud" />
+          <svg class="icon off"><use href="#i-mute"/></svg><svg class="icon on"><use href="#i-sound"/></svg>
+        </label>
+        <button class="control" id="theme" type="button" title="Light or dark" aria-label="Switch between light and dark">
+          <svg class="icon moon"><use href="#i-moon"/></svg><svg class="icon sun"><use href="#i-sun"/></svg>
+        </button>
+        <button class="control" id="new-chat" type="button" title="New chat" aria-label="New chat"><svg class="icon"><use href="#i-plus"/></svg><span>New chat</span></button>
+      </div>
+    </header>
+
+    <main id="messages" aria-live="polite"></main>
+
+    <!-- Big picture view: click a picture in the chat to open it here -->
+    <div class="viewer" id="viewer">
+      <button class="close" type="button" title="Close (Esc)" aria-label="Close">✕</button>
+      <button class="prev" type="button" title="Previous (←)" aria-label="Previous picture">‹</button>
+      <img id="viewer-img" alt="" />
+      <div class="caption" id="viewer-caption"></div>
+      <button class="next" type="button" title="Next (→)" aria-label="Next picture">›</button>
+    </div>
+
+    <div class="dock">
+      <form id="form">
+        <div id="wave" aria-hidden="true"></div>
+        <div class="row">
+          <button class="round" id="mic" type="button" title="Speak your instruction" aria-label="Speak your instruction"><svg class="icon"><use href="#i-mic"/></svg></button>
+          <textarea id="input" rows="1" dir="auto" placeholder="Tell me what to do" aria-label="Your instruction" autocomplete="off"></textarea>
+          <button class="round" id="send" type="submit" title="Send (Enter)" aria-label="Send"><svg class="icon"><use href="#i-send"/></svg></button>
+        </div>
+      </form>
+      <div class="status" id="status" role="status"></div>
+    </div>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const micBtn = document.getElementById("mic");
+    const statusEl = document.getElementById("status");
+    setTimeout(() => fetch("/api/notice").then((r) => r.json()).then(({ notice }) => {
+      if (notice) addMessage("agent", notice);
+    }).catch(() => {}), 300);
+    const langSelect = document.getElementById("voice-lang");
+    const speakToggle = document.getElementById("speak-toggle");
+
+    // ---------- Look ----------
+    document.getElementById("theme").onclick = () => {
+      const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      // Change all colours at once, without each button fading on its own
+      document.documentElement.classList.add("switching");
+      document.documentElement.dataset.theme = theme;
+      getComputedStyle(document.getElementById("mic")).backgroundColor;
+      setTimeout(() => document.documentElement.classList.remove("switching"), 50);
+      localStorage.setItem("theme", theme);
+    };
+
+    // The orb and the text in the header show what the agent is doing
+    const STATE_TEXT = { idle: "Ready", listening: "Listening", understanding: "Writing down your words", working: "Working on it" };
+    function setState(state) {
+      document.body.dataset.state = state;
+      document.getElementById("state-text").textContent = STATE_TEXT[state];
+    }
+
+    // Moving bars that show how loud the microphone hears you
+    const wave = document.getElementById("wave");
+    wave.innerHTML = "<i></i>".repeat(40);
+    const loudness = new Array(40).fill(0);
+    function showLevel(level) {
+      loudness.shift();
+      loudness.push(level);
+      [...wave.children].forEach((bar, i) => { bar.style.transform = `scaleY(${Math.max(0.08, loudness[i])})`; });
+      document.body.style.setProperty("--level", level);
+    }
+
+    // The message box grows with the text
+    function fitInput() {
+      input.style.height = "auto";
+      input.style.height = Math.min(168, Math.max(44, input.scrollHeight)) + "px";
+    }
+    input.addEventListener("input", fitInput);
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return; // Shift+Enter: new line
+      event.preventDefault();
+      form.requestSubmit();
+    });
+
+    function newOrb(live) {
+      const orb = document.createElement("div");
+      orb.className = live ? "orb live" : "orb";
+      orb.setAttribute("aria-hidden", "true");
+      return orb;
+    }
+
+    // Shows **bold** and `code` (as text only, never as HTML)
+    function writeText(element, text) {
+      for (const part of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
+        const kind = /^\*\*.+\*\*$/.test(part) ? "strong" : /^`.+`$/.test(part) ? "code" : null;
+        if (!kind) { element.append(part.replace(/\*\*/g, "")); continue; }
+        const piece = document.createElement(kind);
+        piece.textContent = part.replace(/^(\*\*|`)|(\*\*|`)$/g, "");
+        element.append(piece);
+      }
+    }
+
+    let working = false;
+    let pendingId = null; // the Yes/No question this page is showing
+
+    // Remember settings between visits
+    langSelect.value = localStorage.getItem("voiceLang") === "ur-PK" ? "ur-PK" : "en-IN"; // only English and Urdu
+    speakToggle.checked = localStorage.getItem("speakAnswers") === "true";
+    langSelect.onchange = () => localStorage.setItem("voiceLang", langSelect.value);
+    speakToggle.onchange = () => {
+      localStorage.setItem("speakAnswers", speakToggle.checked);
+      if (!speakToggle.checked) speechSynthesis.cancel();
+    };
+
+    // ---------- Chat display ----------
+    // Removes markdown symbols (** and `) so answers read cleanly
+    const cleanText = (text) => text.replace(/\*\*|`/g, "");
+
+    function addMessage(role, text, extraClass = "") {
+      messagesEl.querySelector(".welcome")?.remove();
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${role} ${extraClass}`;
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.dir = "auto"; // Urdu from right to left
+      if (role === "agent") {
+        writeText(bubble, text);
+        wrap.appendChild(newOrb(extraClass === "thinking"));
+      } else bubble.textContent = text;
+      wrap.appendChild(bubble);
+      messagesEl.appendChild(wrap);
+      scrollDown();
+      return wrap;
+    }
+
+    function addSteps(wrap, steps) {
+      if (!steps || steps.length === 0) return;
+      const list = document.createElement("ul");
+      list.className = "steps";
+      for (const step of steps) {
+        const li = document.createElement("li");
+        if (!step.ok) li.className = "failed";
+        else if (step.label.endsWith("(waiting for your Yes)")) li.className = "waiting";
+        const span = document.createElement("span");
+        span.textContent = step.label + (step.error ? ` (${step.error})` : "");
+        li.appendChild(span);
+        list.appendChild(li);
+      }
+      wrap.insertBefore(list, wrap.firstChild);
+      scrollDown();
+    }
+
+    // ---------- Pictures ----------
+    const imageUrl = (p) => "/api/image?path=" + encodeURIComponent(p);
+
+    function addGallery(wrap, images) {
+      if (!images || images.length === 0) return;
+      const grid = document.createElement("div");
+      grid.className = "gallery";
+      images.forEach((image, index) => {
+        const figure = document.createElement("figure");
+        const img = document.createElement("img");
+        img.src = imageUrl(image.path);
+        img.alt = image.name;
+        img.loading = "lazy";
+        const caption = document.createElement("figcaption");
+        caption.textContent = image.name;
+        caption.title = image.path;
+        figure.append(img, caption);
+        figure.onclick = () => openViewer(images, index);
+        grid.appendChild(figure);
+      });
+      wrap.appendChild(grid);
+      scrollDown();
+    }
+
+    const viewer = document.getElementById("viewer");
+    const viewerImg = document.getElementById("viewer-img");
+    const viewerCaption = document.getElementById("viewer-caption");
+    let viewerList = [];
+    let viewerIndex = 0;
+
+    function openViewer(list, index) {
+      viewerList = list;
+      viewerIndex = index;
+      showViewerImage();
+      viewer.classList.add("open");
+    }
+    function showViewerImage() {
+      const image = viewerList[viewerIndex];
+      viewerImg.src = imageUrl(image.path);
+      viewerCaption.textContent = `${image.name}  (${viewerIndex + 1} / ${viewerList.length})`;
+    }
+    function stepViewer(delta) {
+      viewerIndex = (viewerIndex + delta + viewerList.length) % viewerList.length;
+      showViewerImage();
+    }
+    const closeViewer = () => viewer.classList.remove("open");
+    viewer.querySelector(".close").onclick = closeViewer;
+    viewer.querySelector(".prev").onclick = (e) => { e.stopPropagation(); stepViewer(-1); };
+    viewer.querySelector(".next").onclick = (e) => { e.stopPropagation(); stepViewer(1); };
+    viewer.onclick = (e) => { if (e.target === viewer) closeViewer(); };
+    document.addEventListener("keydown", (e) => {
+      if (!viewer.classList.contains("open")) return;
+      if (e.key === "Escape") closeViewer();
+      if (e.key === "ArrowLeft") stepViewer(-1);
+      if (e.key === "ArrowRight") stepViewer(1);
+    });
+
+    function addConfirmButtons(wrap, actions) {
+      // Show exactly what will happen after Yes
+      const list = document.createElement("ul");
+      list.className = "actions";
+      for (const action of actions) {
+        const li = document.createElement("li");
+        li.textContent = action.label;
+        if (action.detail) {
+          const code = document.createElement("pre");
+          code.textContent = action.detail;
+          li.appendChild(code);
+        }
+        list.appendChild(li);
+      }
+      wrap.appendChild(list);
+      const box = document.createElement("div");
+      box.className = "confirm";
+      const yes = document.createElement("button");
+      yes.className = actions.some((a) => /^(Delete|Replace) /.test(a.label)) ? "yes danger" : "yes";
+      yes.textContent = "Yes, do it";
+      const no = document.createElement("button");
+      no.className = "no";
+      no.textContent = "No";
+      yes.onclick = () => { box.remove(); send("Yes, do it.", true); };
+      no.onclick = () => { box.remove(); send("No, don't do it.", false); };
+      box.append(yes, no);
+      wrap.appendChild(box);
+      scrollDown();
+    }
+
+    function scrollDown() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function showWelcome() {
+      messagesEl.innerHTML = "";
+      const hour = new Date().getHours();
+      const wrap = document.createElement("section");
+      wrap.className = "welcome";
+      const title = document.createElement("h2");
+      title.textContent = `Good ${hour < 5 || hour >= 18 ? "evening" : hour < 12 ? "morning" : "afternoon"}. What should I do for you?`;
+      const line = document.createElement("p");
+      line.textContent = "Type or speak in English, Urdu or Roman Urdu.";
+      const examples = document.createElement("div");
+      examples.className = "examples";
+      [
+        ["desktop", "What's on my Desktop?"], ["search", "Find my CV"], ["folder", "Open my Downloads folder"],
+        ["picture", "Show me my Pictures folder"], ["battery", "How much battery is left?"], ["drive", "Show my drives"],
+      ].forEach(([icon, text]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = `<svg class="icon" aria-hidden="true"><use href="#i-${icon}"/></svg>`;
+        b.append(text);
+        b.onclick = () => send(text);
+        examples.appendChild(b);
+      });
+      wrap.append(newOrb(true), title, line, examples);
+      messagesEl.appendChild(wrap);
+    }
+
+    function setWorking(state) {
+      working = state;
+      sendBtn.disabled = state;
+      input.disabled = state;
+      statusEl.textContent = "";
+      setState(state ? "working" : "idle");
+      if (!state) input.focus();
+    }
+
+    // ---------- Talking to the server ----------
+    async function send(text, confirm) {
+      if (working || !text.trim()) return;
+      speechSynthesis.cancel();
+      document.querySelectorAll(".confirm").forEach((el) => el.remove());
+
+      addMessage("user", text);
+      input.value = "";
+      fitInput();
+      setWorking(true);
+      const thinking = addMessage("agent", "Working on it...", "thinking");
+      const since = Date.now();
+      const clock = setInterval(() => { // shows that it is still running
+        thinking.querySelector(".bubble").textContent = `Working on it... ${Math.round((Date.now() - since) / 1000)} s`;
+      }, 1000);
+
+      try {
+        const body = { message: text, pendingId };
+        if (typeof confirm === "boolean") body.confirm = confirm;
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await response.json();
+        thinking.remove();
+
+        if (!response.ok) {
+          addMessage("agent", data.error || "Something went wrong.", "error");
+          return;
+        }
+        const wrap = addMessage("agent", data.reply);
+        addSteps(wrap, data.steps);
+        addGallery(wrap, data.images);
+        pendingId = data.pendingId;
+        if (data.pending) addConfirmButtons(wrap, data.pending);
+        speak(data.reply);
+      } catch (error) {
+        thinking.remove();
+        addMessage("agent", "Can't reach the agent. Is it running? Start it with start.bat.", "error");
+      } finally {
+        clearInterval(clock);
+        setWorking(false);
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (recorder) return stopRecording(true); // Send during a recording: write down the rest and send it
+      if (finishing) { sendWhenDone = true; statusEl.textContent = "Sending as soon as the last words are written down..."; return; }
+      send(input.value);
+    });
+
+    document.getElementById("new-chat").onclick = async () => {
+      if (working) return;
+      speechSynthesis.cancel();
+      await fetch("/api/reset", { method: "POST" }).catch(() => {});
+      showWelcome();
+    };
+
+    // ---------- Voice input ----------
+    // Press the microphone and speak. Your words are written into the message box while you speak:
+    //  - at once, word by word, by the browser's own speech recognition (Chrome and Edge, needs internet), and
+    //  - at each short pause Gemini writes that piece again, more exactly, and its words replace the quick ones.
+    //    (If the browser's recognition doesn't work, Gemini's words appear after each pause.)
+    //  - Press Send: the rest is written down and everything is sent, so the agent does it.
+    //  - Press the microphone again: the rest is written down; you can check or correct it, then press Send.
+    // It also stops by itself after 6 seconds of silence (then press Send) or after 3 minutes.
+    const SILENCE_STOP_MS = 6000;    // stop after this much silence once you have spoken
+    const NO_SPEECH_STOP_MS = 15000; // stop if nothing is said at all
+    const MAX_RECORDING_MS = 180000; // 3 minutes
+    const PAUSE_MS = 900;            // a pause this long writes down what was said before it
+    const MIN_PIECE_MS = 1200;       // ...if at least this much was recorded since the last piece
+    const RATE = 16000;              // the recording is sent at 16 kHz
+    let recorder = null;
+    let finishing = false;   // the last words are being written down
+    let sendWhenDone = false; // Send was pressed meanwhile
+
+    // Collects the sound in small pieces (runs in the browser's audio thread)
+    const WORKLET = `registerProcessor("collect", class extends AudioWorkletProcessor {
+      process(inputs) { if (inputs[0] && inputs[0][0]) this.port.postMessage(inputs[0][0].slice(0)); return true; }
+    });`;
+
+    function setMicLook(state) {
+      setState(state);
+      if (state !== "listening") showLevel(0);
+      micBtn.classList.toggle("listening", state === "listening");
+      micBtn.classList.toggle("understanding", state === "understanding");
+      micBtn.disabled = state === "understanding";
+      micBtn.title = state === "listening" ? "Press again when you have finished speaking" : "Speak your instruction";
+    }
+
+    // Sends one piece of the recording to Gemini and returns the words
+    async function writeDown(chunks, rate) {
+      const response = await fetch("/api/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ audio: await toBase64(toWav(chunks, rate)), language: langSelect.value.slice(0, 2) }),
+      });
+      if (response.status === 404 || response.status === 413) {
+        throw new Error("An older copy of the agent is still running. Close the black start.bat window, start start.bat again, then press F5 here.");
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Voice input failed. Please try again.");
+      return data.text || "";
+    }
+
+    // Writes down everything recorded since the last piece. The pieces are added in the right order.
+    function writeDownPiece(rec) {
+      const piece = rec.chunks.slice(rec.cut);
+      rec.cut = rec.chunks.length;
+      const hadSpeech = rec.pieceSpoke;
+      rec.pieceSpoke = false;
+      if (!hadSpeech || piece.length === 0) return;
+      const entry = { text: "", finished: false, liveMark: liveAll(rec).length, liveFrom: rec.done.length ? rec.done[rec.done.length - 1].liveMark : 0 };
+      rec.done.push(entry);
+      rec.pieces++;
+      const job = writeDown(piece, rec.context.sampleRate);
+      rec.queue = rec.queue.then(async () => {
+        try {
+          entry.text = await job;
+        } catch (error) {
+          if (/older copy/.test(error.message)) rec.error = error.message;
+          entry.text = liveAll(rec).slice(entry.liveFrom, entry.liveMark); // Gemini failed: keep the quick words
+        }
+        entry.finished = true;
+        rec.words++;
+        showLive(rec);
+      });
+    }
+
+    // ---- Live writing with the browser's speech recognition ----
+    const LiveRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const liveAll = (rec) => [rec.liveDone, rec.liveNow].filter(Boolean).join(" ");
+
+    function showLive(rec) {
+      let written = "", mark = 0;
+      for (const piece of rec.done) { // the finished pieces, in order
+        if (!piece.finished) break;
+        written += " " + piece.text;
+        mark = piece.liveMark;
+      }
+      const quick = rec.liveState === "off" ? "" : liveAll(rec).slice(mark);
+      input.value = [rec.base, written, quick].join(" ").replace(/\s+/g, " ").trim();
+      fitInput();
+      input.scrollTop = input.scrollHeight;
+    }
+
+    function startLive(rec) {
+      if (!LiveRecognition) { rec.liveState = "off"; return; }
+      const live = new LiveRecognition();
+      live.lang = langSelect.value;
+      live.continuous = true;
+      live.interimResults = true;
+      live.onresult = (event) => {
+        if (rec.liveState === "off") return;
+        rec.liveState = "on";
+        let now = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const text = event.results[i][0].transcript.trim();
+          if (event.results[i].isFinal) rec.liveDone = [rec.liveDone, text].filter(Boolean).join(" ");
+          else now += " " + text;
+        }
+        rec.liveNow = now.trim();
+        showLive(rec);
+      };
+      live.onerror = (event) => {
+        if (event.error === "no-speech" || event.error === "aborted") return; // it simply restarts
+        liveOff(rec);
+      };
+      live.onend = () => {
+        if (rec.liveNow) { rec.liveDone = [rec.liveDone, rec.liveNow].join(" ").trim(); rec.liveNow = ""; }
+        if (rec.liveEnded) rec.liveEnded();
+        // The browser ends a session after a while; keep going while recording
+        if (recorder === rec && rec.liveState !== "off") { try { live.start(); } catch { liveOff(rec); } }
+      };
+      rec.live = live;
+      try { live.start(); } catch { rec.liveState = "off"; }
+    }
+
+    // The browser's recognition doesn't work here: only Gemini writes
+    function liveOff(rec) {
+      if (rec.liveState === "off") return;
+      rec.liveState = "off";
+      try { rec.live.abort(); } catch {}
+      showLive(rec);
+    }
+
+    // Stops live writing and waits (briefly) for its last words
+    function stopLive(rec) {
+      if (!rec.live || rec.liveState === "off") return Promise.resolve();
+      return new Promise((resolve) => {
+        const done = () => { rec.liveEnded = null; resolve(); };
+        rec.liveEnded = done;
+        setTimeout(done, 500); // Gemini writes the last words anyway
+        try { rec.live.stop(); } catch { done(); }
+      });
+    }
+
+    async function startRecording() {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      } catch (error) {
+        statusEl.textContent = error && error.name === "NotFoundError"
+          ? "No microphone was found. Connect one, or check it in Windows Settings > Sound."
+          : "Microphone access was blocked. Click the lock icon next to the address, allow the microphone, and press the microphone again.";
+        return;
+      }
+      let context;
+      try {
+        try {
+          context = new AudioContext({ sampleRate: RATE });
+        } catch {
+          context = new AudioContext(); // some browsers can't record at 16 kHz; the sound is converted later
+        }
+        await context.resume(); // a sleeping audio engine would record nothing
+        await context.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        if (context) context.close();
+        statusEl.textContent = "The browser could not start recording. Please use Google Chrome or Microsoft Edge, and reload the page (F5).";
+        return;
+      }
+      const source = context.createMediaStreamSource(stream);
+      const node = new AudioWorkletNode(context, "collect");
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      source.connect(node).connect(mute).connect(context.destination); // keeps the recording running, plays nothing
+
+      const rec = {
+        stream, context, chunks: [], started: Date.now(), lastSound: 0, spoke: false, noise: 1, peak: 0, level: 0,
+        cut: 0, cutAt: Date.now(), pieceSpoke: false, pieces: 0, words: 0, queue: Promise.resolve(), error: null,
+        base: input.value.trim(), liveState: "trying", liveDone: "", liveNow: "", live: null, liveEnded: null, done: [],
+      };
+      node.port.onmessage = ({ data }) => {
+        rec.chunks.push(data);
+        let sum = 0;
+        for (const v of data) sum += v * v;
+        const level = Math.sqrt(sum / data.length);
+        rec.level = Math.max(level, rec.level * 0.9);
+        rec.peak = Math.max(rec.peak, level);
+        rec.noise = Math.min(rec.noise * 1.002, Math.max(level, 0.0005)); // the quietest background sound, slowly updated
+        // Speaking = clearly louder than the background. Works for quiet laptop microphones too.
+        if (level > Math.max(0.003, rec.noise * 4)) { rec.spoke = true; rec.pieceSpoke = true; rec.lastSound = Date.now(); rec.firstSound = rec.firstSound || rec.lastSound; }
+      };
+      recorder = rec;
+      startLive(rec);
+      setMicLook("listening");
+      rec.timer = setInterval(() => {
+        const now = Date.now();
+        const secs = Math.floor((now - rec.started) / 1000);
+        showLevel(Math.min(1, Math.sqrt(rec.level / 0.1)));
+        const writing = rec.liveState === "on" ? "" : rec.pieces > rec.words ? " Writing..." : "";
+        statusEl.textContent = rec.error ||
+          `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}${writing}  Speak now. Press Send when you have finished.`;
+        // A short pause: write down what was said so far, while you go on speaking
+        if (rec.pieceSpoke && now - rec.lastSound > PAUSE_MS && now - rec.cutAt > MIN_PIECE_MS) {
+          rec.cutAt = now;
+          writeDownPiece(rec);
+        }
+        if (now - rec.started > MAX_RECORDING_MS) stopRecording();
+        else if (rec.spoke && now - rec.lastSound > SILENCE_STOP_MS) stopRecording();
+        else if (!rec.spoke && now - rec.started > NO_SPEECH_STOP_MS) stopRecording();
+      }, 200);
+    }
+
+    // Packs the recording as a WAV file (16 kHz, mono)
+    function toWav(chunks, rate) {
+      let samples = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const chunk of chunks) { samples.set(chunk, at); at += chunk.length; }
+      if (rate !== RATE) { // convert to 16 kHz by averaging
+        const step = rate / RATE;
+        const out = new Float32Array(Math.floor(samples.length / step));
+        for (let i = 0; i < out.length; i++) {
+          let sum = 0, n = 0;
+          for (let j = Math.floor(i * step); j < Math.floor((i + 1) * step); j++) { sum += samples[j]; n++; }
+          out[i] = n ? sum / n : 0;
+        }
+        samples = out;
+      }
+      const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+      const text = (pos, s) => [...s].forEach((ch, i) => view.setUint8(pos + i, ch.charCodeAt(0)));
+      text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVEfmt ");
+      view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      text(36, "data"); view.setUint32(40, samples.length * 2, true);
+      for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 0x7fff, true);
+      return new Blob([view], { type: "audio/wav" });
+    }
+
+    const toBase64 = (blob) => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.readAsDataURL(blob);
+    });
+
+    // sendAfter: true when Send was pressed during the recording
+    async function stopRecording(sendAfter = false) {
+      const rec = recorder;
+      if (!rec) return;
+      recorder = null;
+      finishing = true;
+      sendWhenDone = sendAfter;
+      try {
+        await finishRecording(rec);
+      } finally {
+        finishing = false;
+      }
+    }
+
+    async function finishRecording(rec) {
+      clearInterval(rec.timer);
+      await stopLive(rec);
+      rec.stream.getTracks().forEach((track) => track.stop());
+      rec.context.close();
+      const seconds = rec.chunks.length * 128 / rec.context.sampleRate;
+      if (seconds < 0.5 || rec.peak < 0.0005) {
+        setMicLook("idle");
+        statusEl.textContent = rec.peak < 0.0005 && seconds >= 0.5
+          ? "The microphone sends no sound. Check in Windows Settings > Sound > Input that the right microphone is chosen and not muted."
+          : "The recording was too short. Press the microphone and speak.";
+        return;
+      }
+      // If the voice was too quiet to notice the pauses, write down the whole recording
+      // Leave out the last quarter second: the click of the button
+      rec.chunks.length = Math.max(rec.cut, rec.chunks.length - Math.round(0.25 * rec.context.sampleRate / 128));
+      if (rec.pieces === 0) rec.pieceSpoke = true;
+      writeDownPiece(rec); // the last part
+      setMicLook("understanding");
+      statusEl.textContent = "Writing down the last words...";
+      await rec.queue;
+      showLive(rec);
+      setMicLook("idle");
+      if (rec.error) {
+        statusEl.textContent = rec.error;
+        return;
+      }
+      if (!input.value.trim()) {
+        statusEl.textContent = "I couldn't make out any words. Speak a little louder or closer to the microphone, and press the microphone again.";
+        return;
+      }
+      if (sendWhenDone) {
+        statusEl.textContent = "";
+        send(input.value);
+      } else {
+        statusEl.textContent = "Check the text, correct it if needed, then press Send.";
+        input.focus();
+      }
+    }
+
+    if (!navigator.mediaDevices || !window.AudioWorkletNode) {
+      micBtn.disabled = true;
+      micBtn.title = "Voice input needs Google Chrome or Microsoft Edge.";
+    } else {
+      micBtn.onclick = () => {
+        if (working || micBtn.classList.contains("understanding")) return;
+        if (recorder) return stopRecording();
+        speechSynthesis.cancel();
+        startRecording().catch(() => {
+          setMicLook("idle");
+          statusEl.textContent = "Voice input could not start. Reload the page (F5) and try again.";
+        });
+      };
+    }
+
+    // ---------- Voice output (text to speech) ----------
+    function speak(text) {
+      if (!speakToggle.checked || !("speechSynthesis" in window)) return;
+      const utterance = new SpeechSynthesisUtterance(cleanText(text));
+      utterance.lang = langSelect.value;
+      const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(langSelect.value.slice(0, 2)));
+      if (voice) utterance.voice = voice;
+      speechSynthesis.speak(utterance);
+    }
+
+    // After a page refresh: show a question that still waits for Yes or No
+    async function restoreQuestion() {
+      const state = await (await fetch("/api/state")).json();
+      if (working) return; // a new instruction was sent meanwhile; its answer shows the question
+      if (state.busy) {
+        statusEl.textContent = "Still working on your last instruction...";
+        return setTimeout(() => restoreQuestion().catch(() => {}), 2000);
+      }
+      if (statusEl.textContent.startsWith("Still working")) statusEl.textContent = "";
+      if (!state.pending) return;
+      pendingId = state.pendingId;
+      addConfirmButtons(addMessage("agent", "This question is still open. Should I do it?"), state.pending);
+    }
+
+    showWelcome();
+    restoreQuestion().catch(() => {});
+    input.focus();
+  </script>
+</body>
+</html>

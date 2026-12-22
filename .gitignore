@@ -1,0 +1,12 @@
+node_modules/
+.env
+actions.log
+backups/
+.claude/
+Old design/
+Old prompts/
+Prompts.md
+All Prompts.*
+My-Laptop-Agent-Prompt-*
+portfolio/portfolio.md
+*.log

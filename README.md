@@ -6,9 +6,23 @@ An AI agent for your Windows laptop. Type or speak an instruction, and it decide
 
 Built with Node.js, Express and the Google Gemini API.
 
+## Screenshots
+
+| Start screen, light | Start screen, dark |
+|---|---|
+| ![Start screen in light mode](screenshots/start-light.png) | ![Start screen in dark mode](screenshots/start-dark.png) |
+
+| It shows every step it takes | It asks before it deletes |
+|---|---|
+| ![The agent creates a folder and moves two invoices](screenshots/chat-light.png) | ![Yes/No question before deleting a file](screenshots/delete-dark.png) |
+
 | Changes the text inside a PDF | Asks before deleting, can undo an edit |
 |---|---|
 | ![Edits a PDF](portfolio/fiverr-2-edit-files.png) | ![Yes/No question, undo, Roman Urdu](portfolio/fiverr-3-safe.png) |
+
+Narrow window, instruction in Roman Urdu:
+
+<img src="screenshots/phone.png" width="280" alt="Narrow window with an instruction and answer in Roman Urdu">
 
 The pictures show real replies of the agent on sample files.
 

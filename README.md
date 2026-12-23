@@ -28,6 +28,16 @@ The pictures show real replies of the agent on sample files.
 
 **You need:** Windows 10 or 11, [Node.js](https://nodejs.org), a free Gemini API key, and Microsoft Office for Excel, PowerPoint and Word-to-PDF work.
 
+## What I used and why
+
+| Used | Reason |
+|---|---|
+| **Gemini API with tool calling** | The model can only pick from tools that I wrote, such as move or rename. My code runs them, so every step can be checked first. |
+| **Node.js and Express** | One language for the server and the page, and a good fit for work that mostly waits for the AI and for files. |
+| **MuPDF and JSZip** | They change text inside PDF and Office files directly, so the layout stays as it was. |
+| **PowerShell** | It reaches what Windows already has: the Recycle Bin, Excel, Word and video editing. No extra programs are needed. |
+| **Server on localhost only** | The agent can change files, so no other device on the network may talk to it. |
+
 ## Project files
 
 | File | Purpose |

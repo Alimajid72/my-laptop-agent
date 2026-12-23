@@ -35,7 +35,7 @@ The pictures show real replies of the agent on sample files.
 | **Gemini API with tool calling** | The model can only pick from tools that I wrote, such as move or rename. My code runs them, so every step can be checked first. |
 | **Node.js and Express** | One language for the server and the page, and a good fit for work that mostly waits for the AI and for files. |
 | **MuPDF and JSZip** | They change text inside PDF and Office files directly, so the layout stays as it was. |
-| **PowerShell** | It reaches what Windows already has: the Recycle Bin, Excel, Word and video editing. No extra programs are needed. |
+| **PowerShell** | It uses what is already on the computer: the Recycle Bin, Windows video editing, and Excel and Word if Microsoft Office is installed. |
 | **Server on localhost only** | The agent can change files, so no other device on the network may talk to it. |
 
 ## Project files
